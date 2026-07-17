@@ -1,0 +1,17 @@
+# Secrets — NEVER commit these
+payload.txt
+*.secret
+.env
+.env.*
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+env/
+
+# OS / editor cruft
+.DS_Store
+.idea/
+.vscode/

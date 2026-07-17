@@ -1,0 +1,21 @@
+Secret Key: A3-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX
+Emergency Kit URL: https://my.1password.com/...
+Notes: Any extra recovery hints you want to read back after decrypting.
+
+# ---------------------------------------------------------------------------
+# This is an EXAMPLE only. To build the real page:
+#   1. Copy this file to  payload.txt  (which is gitignored and never committed)
+#   2. Replace the contents above with your real 1Password recovery data
+#   3. Run:  python encrypt.py
+# Everything above the '---' line (and this comment block) is just illustrative.
+# Put whatever plaintext you want recoverable; it is encrypted before it leaves
+# your machine. Only salt + IV + ciphertext are ever written to docs/index.html.
+#
+# DO NOT store anything you already keep in your memory — in particular, do NOT
+# include your 1Password Master Password. Store only the things you CANNOT
+# otherwise reproduce (the Secret Key, emergency-kit URL, etc.). That way two
+# independent secrets live solely in your head: the passphrase that decrypts
+# this page, AND your Master Password. Neither the encrypted payload alone nor
+# your recovery passphrase alone is enough to sign in — you still need the
+# memorized Master Password. Defense in depth.
+# ---------------------------------------------------------------------------

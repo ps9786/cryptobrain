@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Recovery</title>
+  <style>
+    :root { color-scheme: light dark; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      max-width: 40rem; margin: 0 auto; padding: 2rem 1.25rem; line-height: 1.5;
+    }
+    h1 { font-size: 1.4rem; margin-bottom: 0.25rem; }
+    p.sub { margin-top: 0; color: #666; }
+    label { display: block; font-weight: 600; margin: 1.25rem 0 0.4rem; }
+    input[type="password"] {
+      width: 100%; padding: 0.7rem 0.8rem; font-size: 1.1rem;
+      border: 1px solid #999; border-radius: 8px;
+    }
+    button {
+      margin-top: 1rem; width: 100%; padding: 0.8rem; font-size: 1.1rem;
+      font-weight: 600; border: none; border-radius: 8px; cursor: pointer;
+      background: #2f6fed; color: #fff;
+    }
+    button:disabled { background: #9bb4e8; cursor: progress; }
+    #status { margin-top: 1rem; min-height: 1.4rem; color: #b26b00; }
+    #status.error { color: #c0392b; }
+    #status.ok { color: #1e824c; }
+    pre {
+      white-space: pre-wrap; word-break: break-word; background: #f4f4f6;
+      color: #111; border: 1px solid #ddd; border-radius: 8px; padding: 1rem;
+      margin-top: 0.5rem;
+    }
+    .hidden { display: none; }
+    details { margin-top: 2rem; color: #555; font-size: 0.9rem; }
+    footer { margin-top: 2rem; color: #999; font-size: 0.8rem; }
+  </style>
+</head>
+<body>
+  <h1>Emergency Recovery</h1>
+  <p class="sub">Enter your memorized passphrase. Everything happens locally in this
+     browser — nothing is sent anywhere.</p>
+
+  <label for="passphrase">Passphrase</label>
+  <input id="passphrase" type="password" autocomplete="off" autocapitalize="none"
+         autocorrect="off" spellcheck="false" placeholder="correct horse battery staple …" />
+
+  <button id="recover">Recover</button>
+
+  <div id="status" aria-live="polite"></div>
+
+  <div id="result" class="hidden">
+    <label for="output">Decrypted data</label>
+    <pre id="output"></pre>
+    <button id="copy">Copy to clipboard</button>
+  </div>
+
+  <details>
+    <summary>How this works &amp; why it is safe</summary>
+    <p>Your passphrase is stretched with <strong>Argon2id</strong> (a deliberately slow,
+       memory-hard function) into a 256-bit key, which decrypts an
+       <strong>AES-256-GCM</strong> payload embedded in this page. The passphrase itself is
+       never stored here — only the random salt, IV, and ciphertext are. Guessing requires
+       running Argon2id for every attempt, which makes brute force impractical. This file is
+       fully self-contained: it works with no internet connection.</p>
+  </details>
+
+  <footer>Argon2id params: t=<span id="p_t"></span>, m=<span id="p_m"></span> KiB,
+    p=<span id="p_p"></span>. All computation is client-side.</footer>
+
+  <!-- Vendored hash-wasm (Argon2), WASM embedded as base64 — no network needed. -->
+  <script>
+/*{{ARGON2_LIB}}*/
+  </script>
+
+  <script>
+    // ---- Build-injected values (single source of truth: encrypt.py) ----
+    const SALT = {{SALT}};
+    const IV = {{IV}};
+    const CIPHERTEXT = {{CIPHERTEXT}}; // ciphertext with 16-byte GCM tag appended
+    const ARGON2 = {
+      iterations: {{ARGON2_TIME}},
+      memorySize: {{ARGON2_MEMORY}}, // KiB
+      parallelism: {{ARGON2_PARALLELISM}},
+      hashLength: {{KEY_LEN}},
+    };
+    // --------------------------------------------------------------------
+
+    const $ = (id) => document.getElementById(id);
+    $("p_t").textContent = ARGON2.iterations;
+    $("p_m").textContent = ARGON2.memorySize;
+    $("p_p").textContent = ARGON2.parallelism;
+
+    function setStatus(msg, cls) {
+      const el = $("status");
+      el.textContent = msg;
+      el.className = cls || "";
+    }
+
+    async function recover() {
+      const passphrase = $("passphrase").value;
+      if (!passphrase) { setStatus("Enter your passphrase first.", "error"); return; }
+
+      const btn = $("recover");
+      btn.disabled = true;
+      $("result").classList.add("hidden");
+      setStatus("Deriving key with Argon2id — this is intentionally slow (a few seconds)…");
+
+      try {
+        // 1. Stretch the passphrase into a 256-bit key (memory-hard).
+        const key = await hashwasm.argon2id({
+          password: passphrase,
+          salt: SALT,
+          iterations: ARGON2.iterations,
+          memorySize: ARGON2.memorySize,
+          parallelism: ARGON2.parallelism,
+          hashLength: ARGON2.hashLength,
+          outputType: "binary",
+        });
+
+        // 2. Import as an AES-GCM key and decrypt (GCM tag authenticates the result).
+        const cryptoKey = await crypto.subtle.importKey(
+          "raw", key, "AES-GCM", false, ["decrypt"]
+        );
+        const plaintext = await crypto.subtle.decrypt(
+          { name: "AES-GCM", iv: IV }, cryptoKey, CIPHERTEXT
+        );
+
+        $("output").textContent = new TextDecoder().decode(plaintext);
+        $("result").classList.remove("hidden");
+        setStatus("Decrypted successfully.", "ok");
+      } catch (e) {
+        // Wrong passphrase → GCM authentication fails → we land here.
+        setStatus("Invalid passphrase (or corrupted data). Try again.", "error");
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    $("recover").addEventListener("click", recover);
+    $("passphrase").addEventListener("keydown", (e) => { if (e.key === "Enter") recover(); });
+    $("copy").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText($("output").textContent);
+        setStatus("Copied to clipboard.", "ok");
+      } catch { setStatus("Copy failed — select the text manually.", "error"); }
+    });
+  </script>
+</body>
+</html>
