@@ -33,6 +33,10 @@ PARALLELISM = 1        # threads (p)
 KEY_LEN = 32           # 256-bit key for AES-256
 # ---------------------------------------------------------------------------
 
+# Reject trivially weak passphrases at build time. This is a floor, not a
+# substitute for a strong Diceware passphrase (see README).
+MIN_PASSPHRASE_LENGTH = 10
+
 ROOT = Path(__file__).resolve().parent
 TEMPLATE_PATH = ROOT / "src" / "template.html"
 VENDOR_LIB_PATH = ROOT / "src" / "vendor" / "argon2.umd.min.js"
@@ -58,18 +62,29 @@ def derive_key(passphrase: bytes, salt: bytes) -> bytes:
 
 
 def get_passphrase() -> bytes:
-    """Interactive getpass (with confirmation); env-var fallback when not a TTY."""
+    """Interactive getpass (with confirmation); env-var fallback when not a TTY.
+
+    Passphrases shorter than MIN_PASSPHRASE_LENGTH characters are refused so that
+    lazy, easy-to-guess passwords can't be used.
+    """
     if sys.stdin.isatty():
-        first = getpass.getpass("Enter your recovery passphrase: ")
-        second = getpass.getpass("Confirm passphrase: ")
-        if first != second:
-            sys.exit("[!] Passphrases do not match. Aborting.")
-        if not first:
-            sys.exit("[!] Empty passphrase. Aborting.")
-        return first.encode("utf-8")
+        while True:
+            first = getpass.getpass("Enter your recovery passphrase: ")
+            if len(first) < MIN_PASSPHRASE_LENGTH:
+                print(f"[!] Passphrase must be at least {MIN_PASSPHRASE_LENGTH} "
+                      f"characters (got {len(first)}). Try again.")
+                continue
+            second = getpass.getpass("Confirm passphrase: ")
+            if first != second:
+                print("[!] Passphrases do not match. Try again.")
+                continue
+            return first.encode("utf-8")
     env = os.environ.get("CRYPTOBRAIN_PASSPHRASE")
     if not env:
         sys.exit("[!] No TTY and CRYPTOBRAIN_PASSPHRASE is not set. Aborting.")
+    if len(env) < MIN_PASSPHRASE_LENGTH:
+        sys.exit(f"[!] CRYPTOBRAIN_PASSPHRASE must be at least "
+                 f"{MIN_PASSPHRASE_LENGTH} characters (got {len(env)}). Aborting.")
     return env.encode("utf-8")
 
 
